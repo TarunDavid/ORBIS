@@ -1,42 +1,22 @@
-import React from 'react';
+import type { ReactNode } from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
+import { getPlatformProfile } from '../lib/platformAuth';
 
 interface ProtectedRouteProps {
-  children: React.ReactNode;
+  children: ReactNode;
   allowedRoles?: string[];
 }
 
+/** Guards competency-platform pages: requires a /api/core/ login. */
 export default function ProtectedRoute({ children, allowedRoles }: ProtectedRouteProps) {
   const location = useLocation();
-  // Check for the new competency profile logic first
-  const profileStr = localStorage.getItem('user_profile');
-  
-  if (profileStr) {
-    try {
-      const profile = JSON.parse(profileStr);
-      if (allowedRoles && !allowedRoles.includes(profile.role)) {
-        return <Navigate to="/unauthorized" replace />;
-      }
-      return children;
-    } catch (e) {
-      console.error('Failed to parse user profile', e);
-    }
-  }
+  const profile = getPlatformProfile();
 
-  // Fallback for legacy tutor flow logic (e.g. 'teacher' paths vs 'student' paths)
-  const isTeacherPath = location.pathname.startsWith('/teacher');
-  
-  if (isTeacherPath) {
-    if (!localStorage.getItem('teacher_token')) {
-      return <Navigate to="/teacher/" replace />;
-    }
-    return children;
+  if (!profile) {
+    return <Navigate to="/login" replace state={{ from: location.pathname }} />;
   }
-  
-  // Legacy Student
-  if (!localStorage.getItem('currentStudent')) {
-    return <Navigate to="/" replace />;
+  if (allowedRoles && !allowedRoles.includes(profile.role)) {
+    return <Navigate to="/unauthorized" replace />;
   }
-  
-  return children;
+  return <>{children}</>;
 }
