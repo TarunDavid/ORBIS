@@ -6,6 +6,8 @@ Seeds:
   - ~10 Competencies (statistics domain)
   - RoleCompetency mappings
   - 3 demo users (learner, trainer, admin) with UserProfiles
+  - Virtual Lab role-play scenarios
+  - 1 demo teacher for the student tutor's Teacher Portal (/teacher)
 
 Usage:
   python manage.py seed_orbis          # run (idempotent)
@@ -15,7 +17,9 @@ Usage:
 from django.core.management.base import BaseCommand
 from django.contrib.auth.models import User
 
+from api.models import Subject, TeacherProfile
 from core.models import Role, Competency, RoleCompetency, UserProfile
+from virtual_lab.models import Scenario
 
 
 COMPETENCIES = [
@@ -109,6 +113,54 @@ DEMO_USERS = [
 ]
 
 
+# Demo account for the student tutor's Teacher Portal (admin = all subjects).
+DEMO_TEACHER = {
+    'username': 'teacher',
+    'password': 'orbis2026',
+    'display_name': 'Demo Teacher',
+    'is_admin': True,
+}
+
+
+SCENARIOS = [
+    {
+        'title': 'Reluctant Survey Respondent',
+        'competency': 'Data Collection & Fieldwork',
+        'description': 'A household head is suspicious of the survey and reluctant to share income details. Build trust and complete the interview.',
+        'system_prompt': (
+            'You are Ramesh, a 52-year-old shopkeeper in a small town, being visited by a field investigator '
+            'for a National Sample Survey household interview. You are polite but suspicious: you worry the '
+            'data will be used for taxes and you are busy. Only share household income details if the investigator '
+            'explains confidentiality, the purpose of the survey and how the data is used. Stay in character, keep '
+            'replies to 2-4 sentences, and never mention that you are an AI.'
+        ),
+    },
+    {
+        'title': 'Explaining a Data Discrepancy',
+        'competency': 'Data Cleaning & Validation',
+        'description': 'A district officer challenges figures that disagree with last year. Walk them through your validation checks.',
+        'system_prompt': (
+            'You are Ms. Iyer, a District Statistical Officer. A junior officer has submitted survey estimates '
+            'that show a 40% jump in a district indicator compared with last year. You are sceptical and ask pointed '
+            'questions about outliers, missing values, edit rules and consistency checks. Be professional and '
+            'demanding, accept the figures only if the explanation covers concrete validation steps. Keep replies to '
+            '2-4 sentences and stay in character.'
+        ),
+    },
+    {
+        'title': 'Presenting Results to a Non-Technical Audience',
+        'competency': 'Official Statistics Dissemination',
+        'description': 'Explain a survey result to a journalist without jargon, including what the margin of error means.',
+        'system_prompt': (
+            'You are Arjun, a newspaper journalist writing a story on a newly released official statistics report. '
+            'You have no statistics background and you want a simple headline number. Ask what the figures mean, '
+            'push for a dramatic angle, and ask about margin of error and sample size in plain words. Reward clear, '
+            'jargon-free, accurate explanations. Keep replies to 2-4 sentences and stay in character.'
+        ),
+    },
+]
+
+
 class Command(BaseCommand):
     help = 'Seed ORBIS competency platform with roles, competencies, and demo users (idempotent).'
 
@@ -184,6 +236,40 @@ class Command(BaseCommand):
             )
             if p_created:
                 self.stdout.write(f'  Profile: {profile} [Created]')
+
+        # 5. Virtual Lab scenarios
+        for sc in SCENARIOS:
+            comp = competency_objs.get(sc['competency'])
+            if comp is None:
+                continue
+            _, created = Scenario.objects.get_or_create(
+                title=sc['title'],
+                defaults={
+                    'competency': comp,
+                    'description': sc['description'],
+                    'system_prompt': sc['system_prompt'],
+                },
+            )
+            self.stdout.write(f"  Scenario: {sc['title']} [{'Created' if created else 'Exists'}]")
+
+        # 6. Demo teacher for the Teacher Portal
+        t_user, t_created = User.objects.get_or_create(
+            username=DEMO_TEACHER['username'],
+            defaults={'is_staff': True},
+        )
+        if t_created:
+            t_user.set_password(DEMO_TEACHER['password'])
+            t_user.save()
+        t_profile, tp_created = TeacherProfile.objects.get_or_create(
+            user=t_user,
+            defaults={
+                'display_name': DEMO_TEACHER['display_name'],
+                'is_admin': DEMO_TEACHER['is_admin'],
+            },
+        )
+        if tp_created:
+            t_profile.assigned_subjects.set(Subject.objects.all())
+        self.stdout.write(f"  Teacher: {t_user.username} [{'Created' if tp_created else 'Exists'}]")
 
         if options.get('demo'):
             self.stdout.write(self.style.NOTICE('Extended --demo dataset will be added in Step 9.'))

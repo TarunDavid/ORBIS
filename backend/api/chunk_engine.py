@@ -47,7 +47,13 @@ EXT_TO_CATEGORY = {
 }
 
 MANIFEST_DIR_NAME = '.orbis_manifests'
-MANIFEST_VERSION = 1
+
+# Top-level media folders that hold per-device or non-curriculum output
+# (generated speech, AI summary caches, profile pictures, Content Studio
+# uploads). They are not distributed by sync, and writing to them must not
+# invalidate the curriculum manifest cache.
+SYNC_EXCLUDED_TOP_DIRS = {'tts', 'ai_summaries', 'profile_pics', 'materials'}
+MANIFEST_VERSION = 2  # v2: excludes SYNC_EXCLUDED_TOP_DIRS
 
 
 # ---------------------------------------------------------------------------
@@ -203,6 +209,15 @@ def _should_skip(name: str) -> bool:
     return name.startswith('.') or name == MANIFEST_DIR_NAME
 
 
+def _prune_dirs(root: str, media_root: str, dirs: List[str]) -> None:
+    """Drop hidden dirs everywhere and sync-excluded dirs at the top level (in place)."""
+    at_top = os.path.normpath(root) == os.path.normpath(media_root)
+    dirs[:] = [
+        d for d in dirs
+        if not _should_skip(d) and not (at_top and d in SYNC_EXCLUDED_TOP_DIRS)
+    ]
+
+
 def generate_media_manifest(media_root: Optional[str] = None) -> MediaManifest:
     """
     Walk the entire media tree and produce a :class:`MediaManifest`.
@@ -219,14 +234,28 @@ def generate_media_manifest(media_root: Optional[str] = None) -> MediaManifest:
         logger.warning('Media root does not exist: %s', media_root)
         return manifest
 
+    # Reuse entries from the previous manifest for files whose size and
+    # mtime are unchanged, so only new/modified files are re-hashed.
+    previous = {}
+    prev_manifest = _read_manifest_cache_file(media_root)
+    if prev_manifest is not None and prev_manifest.version == MANIFEST_VERSION:
+        previous = {fm.path: fm for fm in prev_manifest.files}
+
     for root, dirs, files in os.walk(media_root):
-        # Prune hidden / manifest directories
-        dirs[:] = [d for d in dirs if not _should_skip(d)]
+        _prune_dirs(root, media_root, dirs)
         for fname in sorted(files):
             if _should_skip(fname):
                 continue
             abs_path = os.path.join(root, fname)
             try:
+                rel_path = os.path.relpath(abs_path, media_root).replace('\\', '/')
+                st = os.stat(abs_path)
+                old = previous.get(rel_path)
+                if (old is not None and old.size == st.st_size
+                        and old.mtime == st.st_mtime
+                        and old.chunk_size == get_chunk_size_for_file(abs_path)):
+                    manifest.files.append(old)
+                    continue
                 fm = generate_file_manifest(abs_path, media_root)
                 manifest.files.append(fm)
             except Exception:
@@ -254,36 +283,44 @@ def _save_manifest_cache(media_root: str, manifest: MediaManifest) -> None:
     logger.info('Manifest cache written → %s', path)
 
 
+def _read_manifest_cache_file(media_root: str) -> Optional[MediaManifest]:
+    """Read the sidecar manifest without any staleness check."""
+    path = _manifest_cache_path(media_root)
+    if not os.path.exists(path):
+        return None
+    try:
+        with open(path, 'r', encoding='utf-8') as f:
+            return _dict_to_manifest(json.load(f))
+    except (json.JSONDecodeError, OSError, KeyError):
+        return None
+
+
 def load_manifest_cache(media_root: Optional[str] = None) -> Optional[MediaManifest]:
     """Load the cached manifest, or return ``None`` if stale / missing."""
     if media_root is None:
         media_root = getattr(settings, 'MEDIA_ROOT', '')
 
-    path = _manifest_cache_path(media_root)
-    if not os.path.exists(path):
+    manifest = _read_manifest_cache_file(media_root)
+    if manifest is None or manifest.version != MANIFEST_VERSION:
         return None
 
-    try:
-        with open(path, 'r', encoding='utf-8') as f:
-            data = json.load(f)
-    except (json.JSONDecodeError, OSError):
-        return None
-
-    # Staleness check — if *any* media file has an mtime newer than the
-    # manifest's generated_at, the cache is invalid.
-    generated_at = data.get('generated_at', 0)
-    if _any_file_newer(media_root, generated_at):
+    # Staleness check — a synced file changed after the manifest was built,
+    # or a file listed in the manifest was removed.
+    if _any_file_newer(media_root, manifest.generated_at):
         logger.info('Manifest cache is stale, regenerating')
         return None
+    if any(not os.path.exists(os.path.join(media_root, fm.path)) for fm in manifest.files):
+        logger.info('Manifest cache lists deleted files, regenerating')
+        return None
 
-    return _dict_to_manifest(data)
+    return manifest
 
 
 def _any_file_newer(media_root: str, threshold: float) -> bool:
     """Return True if any non-hidden file under *media_root* was modified
     after *threshold* (epoch seconds)."""
     for root, dirs, files in os.walk(media_root):
-        dirs[:] = [d for d in dirs if not _should_skip(d)]
+        _prune_dirs(root, media_root, dirs)
         for fname in files:
             if _should_skip(fname):
                 continue

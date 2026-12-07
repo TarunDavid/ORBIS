@@ -105,7 +105,13 @@ class STTService:
                 )
             print("Loading Whisper base model into memory...")
             # Compute type int8 for better CPU performance
-            cls._instance = WhisperModel("base", device="cpu", compute_type="int8")
+            # Prefer the locally cached model so startup never needs the
+            # network; download only on the very first run.
+            try:
+                cls._instance = WhisperModel("base", device="cpu", compute_type="int8",
+                                             local_files_only=True)
+            except Exception:
+                cls._instance = WhisperModel("base", device="cpu", compute_type="int8")
             print("Whisper loaded.")
         return cls._instance
 
@@ -181,7 +187,11 @@ class EmbeddingService:
             with cls._lock:
                 if cls._instance is None:
                     from sentence_transformers import SentenceTransformer
-                    cls._instance = SentenceTransformer('all-MiniLM-L6-v2')
+                    # Use the local cache first (offline-safe); download only if missing.
+                    try:
+                        cls._instance = SentenceTransformer('all-MiniLM-L6-v2', local_files_only=True)
+                    except Exception:
+                        cls._instance = SentenceTransformer('all-MiniLM-L6-v2')
         return cls._instance
 
     @classmethod

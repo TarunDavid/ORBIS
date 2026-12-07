@@ -87,6 +87,10 @@ class CsrfExemptSessionAuthentication:
             return (user, None)
         return None
 
+    def authenticate_header(self, request):
+        # Lets DRF answer unauthenticated requests with 401 instead of crashing.
+        return 'Session'
+
 REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES': (
         'educarnival.settings.CsrfExemptSessionAuthentication',

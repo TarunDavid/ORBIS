@@ -22,27 +22,40 @@ class SimulatorService:
         Asks the LLM to grade the user's performance in the role-play scenario out of 100
         and provide constructive feedback.
         """
-        messages = [{"role": "system", "content": scenario_system_prompt}]
-        messages.extend(transcript)
-        
-        eval_prompt = (
-            "The role-play scenario has concluded. As an expert evaluator, analyze the user's "
-            "performance based on the transcript above.\n"
-            "Provide your evaluation as a JSON object with two keys:\n"
-            '{"score": <number between 0 and 100>, "feedback": "<detailed constructive feedback>"}'
-        )
-        messages.append({"role": "user", "content": eval_prompt})
-        
+        # Grade as a neutral evaluator (not in the persona's voice), with the
+        # persona brief and transcript given as context.
+        lines = []
+        for msg in transcript:
+            speaker = 'Trainee' if msg.get('role') == 'user' else 'Role-play character'
+            lines.append(f"{speaker}: {msg.get('content', '')}")
+        transcript_text = "\n".join(lines) or "(no messages)"
+
+        messages = [
+            {
+                "role": "system",
+                "content": (
+                    "You are an expert trainer evaluating a trainee's performance in a role-play exercise. "
+                    "Respond only with a JSON object."
+                ),
+            },
+            {
+                "role": "user",
+                "content": (
+                    f"Role-play character brief:\n{scenario_system_prompt}\n\n"
+                    f"Transcript:\n{transcript_text}\n\n"
+                    "Evaluate how well the trainee handled the situation. Return JSON with two keys: "
+                    '{"score": <number between 0 and 100>, "feedback": "<2-4 sentences of constructive feedback>"}'
+                ),
+            },
+        ]
+
         try:
-            output = LLMService.generate_json(messages=messages, schema={
-                "type": "object",
-                "properties": {
-                    "score": {"type": "number"},
-                    "feedback": {"type": "string"}
-                },
-                "required": ["score", "feedback"]
-            })
-            return output
+            output = LLMService.generate_json(messages, max_tokens=512, retries=2) or {}
+            score = float(output.get('score', 0))
+            return {
+                "score": max(0.0, min(100.0, score)),
+                "feedback": str(output.get('feedback', '')).strip(),
+            }
         except Exception as e:
             print(f"Simulation evaluation error: {e}")
             return {"score": 0.0, "feedback": "Could not generate feedback due to an engine error."}
