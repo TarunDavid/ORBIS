@@ -66,9 +66,10 @@ const AIChatbot = ({ chapterId, chapterTitle, subjectIdentifier, subjectName }: 
     const loadHistory = async () => {
       if (!studentId || !chapterId) return;
       try {
-        const res = await api.get(`chat-sessions/?student_id=${studentId}&chapter_id=${chapterId}`);
-        if (res.data.results && res.data.results.length > 0) {
-          const latestSession = res.data.results[0];
+        const res = await api.get(`chat/?student_id=${studentId}&chapter_id=${chapterId}`);
+        const sessions = Array.isArray(res.data) ? res.data : (res.data.results || []);
+        if (sessions.length > 0) {
+          const latestSession = sessions[0];
           setSessionId(latestSession.id);
           if (latestSession.messages && latestSession.messages.length > 0) {
             const history = latestSession.messages.map((m: any) => ({

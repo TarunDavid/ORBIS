@@ -41,7 +41,7 @@ const SelectProfile = () => {
       localStorage.removeItem('student_profile_picture');
     }
     localStorage.setItem('currentStudent', JSON.stringify(profile));
-    navigate('/dashboard-learner');
+    navigate('/dashboard');
   };
 
   return (
@@ -96,6 +96,12 @@ const SelectProfile = () => {
             </Link>
           </div>
         )}
+
+        <div className="mt-10 flex items-center justify-center gap-4 text-sm font-jakarta text-on-surface-variant">
+          <Link to="/teacher" className="hover:text-cobalt transition-colors">Teacher Portal</Link>
+          <span aria-hidden="true">·</span>
+          <Link to="/login" className="hover:text-cobalt transition-colors">Competency Platform</Link>
+        </div>
       </div>
     </div>
   );

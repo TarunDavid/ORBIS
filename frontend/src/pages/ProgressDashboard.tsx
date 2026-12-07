@@ -50,7 +50,7 @@ const ProgressDashboard = () => {
     try {
       const [progressRes, quizRes, activityRes] = await Promise.all([
         api.get(`students/${studentId}/progress-summary/`),
-        api.get(`quiz-attempts/?student_id=${studentId}`),
+        api.get(`quizzes/?student_id=${studentId}`),
         api.get(`students/${studentId}/activity/`),
       ]);
 

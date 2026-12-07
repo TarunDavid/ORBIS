@@ -28,7 +28,7 @@ const FlashcardScreen = () => {
       // If not explicitly regenerating, check for existing saved cards first
       if (!forceRegenerate) {
         try {
-          const existingRes = await api.get(`flashcard-sets/?chapter_id=${chapterId}`);
+          const existingRes = await api.get(`flashcards/?chapter_id=${chapterId}${studentId ? `&student_id=${studentId}` : ''}`);
           if (
             existingRes.data &&
             existingRes.data.length > 0 &&
